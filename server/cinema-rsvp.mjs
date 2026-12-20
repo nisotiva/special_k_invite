@@ -106,28 +106,34 @@ export function createRsvpServer({ origin, token, statePath, deliver, now = () =
 
       // Keep the lock on ambiguous delivery. Retrying an uncertain POST could duplicate the embed.
       let clearLock = false;
+      let status;
+      let result;
       try {
         const receipt = await readReceipt();
         if (receipt?.when) {
           clearLock = true;
-          return send(200, receipt);
+          status = 200;
+          result = receipt;
+        } else {
+          await lock.writeFile(JSON.stringify({ when: when.toISOString() }));
+          await lock.sync();
+          const discord = await deliver(discordEmbed(when));
+          if (!discord.ok) {
+            clearLock = discord.status >= 400 && discord.status < 500;
+            status = clearLock ? 502 : 409;
+          } else {
+            result = { when: when.toISOString() };
+            await writeFile(`${statePath}.tmp`, JSON.stringify(result), { mode: 0o600, flush: true });
+            await rename(`${statePath}.tmp`, statePath);
+            clearLock = true;
+            status = 200;
+          }
         }
-        await lock.writeFile(JSON.stringify({ when: when.toISOString() }));
-        await lock.sync();
-        const discord = await deliver(discordEmbed(when));
-        if (!discord.ok) {
-          clearLock = discord.status >= 400 && discord.status < 500;
-          return send(clearLock ? 502 : 409);
-        }
-        const confirmed = { when: when.toISOString() };
-        await writeFile(`${statePath}.tmp`, JSON.stringify(confirmed), { mode: 0o600, flush: true });
-        await rename(`${statePath}.tmp`, statePath);
-        clearLock = true;
-        return send(200, confirmed);
       } finally {
         await lock.close();
         if (clearLock) await rm(lockPath, { force: true });
       }
+      return send(status, result);
     } catch {
       if (!response.headersSent) send(503);
     }
