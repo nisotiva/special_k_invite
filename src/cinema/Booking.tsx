@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Calendar } from '../story/Calendar';
-import { meetingCalendarToday } from '../story/dateUtils';
-import { cinemaSlot, cinemaTimes, describeSlot, lastBookingDate } from './slots';
+import { cinemaCalendarToday, cinemaSlot, cinemaTimes, describeSlot, firstCinemaTime, lastCinemaTime } from './slots';
 
 const endpoint = import.meta.env.VITE_CINEMA_RSVP_URL?.trim();
 const receiptKey = 'our-little-cinema:rsvp';
 const accessKey = 'our-little-cinema:access';
-const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function readAccess() {
   const key = new URLSearchParams(location.hash.slice(1)).get('invite');
@@ -63,7 +61,7 @@ export function Booking({ back }: { back: () => void }) {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ date, time, zone: localZone }),
+        body: JSON.stringify({ date, time }),
         signal: AbortSignal.timeout(18000),
       });
       if (response.status === 409) {
@@ -91,17 +89,27 @@ export function Booking({ back }: { back: () => void }) {
     <p className="small-caps">Our Little Pictures</p>
     <h1 ref={heading} tabIndex={-1}>{receipt ? 'До встречи, моя Луна!' : review ? 'Подтверди время' : 'Выбери сеанс'}</h1>
     {meeting && (review || receipt) ? <div className="booking-summary">
-      <p>По Лондону <strong>{describeSlot(meeting, 'Europe/London')}</strong></p>
-      <p>У тебя <strong>{describeSlot(meeting, localZone)}</strong></p>
+      <p>По Москве <strong>{describeSlot(meeting)} МСК</strong></p>
     </div> : <>
       <div className="date-panel">
-        <Calendar selected={date} onSelect={value => { setDate(value); setTime(''); setMessage(''); }}
-          today={meetingCalendarToday(now)} lastDate={lastBookingDate(now)} />
+        <Calendar selected={date} onSelect={value => { setDate(value); setMessage(''); }}
+          today={cinemaCalendarToday(now)} />
       </div>
-      {date && <div className="slot-list" role="group" aria-label="Время по Лондону">{cinemaTimes.map(value =>
-        <button key={value} type="button" className="secondary" disabled={!cinemaSlot(date, value, now)}
-          aria-pressed={time === value} onClick={() => setTime(value)}>{value}</button>)}</div>}
-      <p className="zone-note">Время сеансов указано по Лондону</p>
+      {date && <fieldset className="slot-panel">
+        <legend>Время по Москве</legend>
+        <div className="slot-list" role="group" aria-label="Выбрать время на час">
+          {cinemaTimes.map(value => <button key={value} type="button" className="secondary"
+            disabled={!cinemaSlot(date, value, now)} aria-pressed={time === value}
+            onClick={() => { setTime(value); setMessage(''); }}>{value}</button>)}
+        </div>
+        <label className="time-entry">
+          <span>Точное время <small>12:00–22:00 МСК</small></span>
+          <input type="time" value={time} min={firstCinemaTime} max={lastCinemaTime} step={60}
+            aria-invalid={Boolean(time && !when)}
+            onChange={event => { setTime(event.target.value); setMessage(''); }} />
+        </label>
+        {time && !when && <p className="slot-error" role="status">Выбери будущее время с 12:00 до 22:00 по Москве.</p>}
+      </fieldset>}
     </>}
     {!receipt && <div className="booking-actions">
       <button className="secondary" disabled={busy} onClick={() => {

@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { dateKey, parseDate } from './dateUtils';
 const monthFormatter = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' });
 const dayFormatter = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-export function Calendar({ selected, onSelect, disabled = false, today = new Date(), lastDate }: { selected: string; onSelect: (value: string) => void; disabled?: boolean; today?: Date; lastDate?: Date }) {
+export function Calendar({ selected, onSelect, disabled = false, today = new Date() }: { selected: string; onSelect: (value: string) => void; disabled?: boolean; today?: Date }) {
   const todayKey = dateKey(today);
   const initial = parseDate(selected) ?? today;
   const [view, setView] = useState(() => new Date(initial.getFullYear(), initial.getMonth(), 1));
@@ -19,7 +19,7 @@ export function Calendar({ selected, onSelect, disabled = false, today = new Dat
   useEffect(() => { if (keyboardFocus.current) { dayRefs.current.get(focused)?.focus(); keyboardFocus.current = false; } }, [focused, view]);
   function changeMonth(delta: number) {
     const next = new Date(view.getFullYear(), view.getMonth() + delta, 1);
-    if (next < currentMonth || (lastDate && next > lastDate) || disabled) return;
+    if (next < currentMonth || disabled) return;
     setView(next);
     setFocused(dateKey(next < today ? today : next));
   }
@@ -39,13 +39,13 @@ export function Calendar({ selected, onSelect, disabled = false, today = new Dat
       next.setDate(Math.min(day, new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
     } else return;
     event.preventDefault();
-    if (dateKey(next) < todayKey || (lastDate && dateKey(next) > dateKey(lastDate))) return;
+    if (dateKey(next) < todayKey) return;
     keyboardFocus.current = true;
     setFocused(dateKey(next));
     setView(new Date(next.getFullYear(), next.getMonth(), 1));
   }
   return <div className="calendar">
-    <div className="calendar-header"><button type="button" aria-label="Предыдущий месяц" disabled={disabled || previousDisabled} onClick={() => changeMonth(-1)}>‹</button><p className="calendar-month" aria-live="polite">{month}</p><button type="button" aria-label="Следующий месяц" disabled={disabled || Boolean(lastDate && new Date(view.getFullYear(), view.getMonth() + 1, 1) > lastDate)} onClick={() => changeMonth(1)}>›</button></div>
+    <div className="calendar-header"><button type="button" aria-label="Предыдущий месяц" disabled={disabled || previousDisabled} onClick={() => changeMonth(-1)}>‹</button><p className="calendar-month" aria-live="polite">{month}</p><button type="button" aria-label="Следующий месяц" disabled={disabled} onClick={() => changeMonth(1)}>›</button></div>
     <p className="sr-only" id="calendar-help">Стрелки перемещают фокус по дням, Page Up и Page Down переключают месяцы. Enter выбирает дату.</p>
     <div className="calendar-weekdays" aria-hidden="true">{['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map(day => <span key={day}>{day}</span>)}</div>
     <div className="calendar-days" role="group" aria-label="Выбор даты" aria-describedby="calendar-help">
@@ -53,7 +53,7 @@ export function Calendar({ selected, onSelect, disabled = false, today = new Dat
       {Array.from({ length: days }, (_, index) => {
         const date = new Date(view.getFullYear(), view.getMonth(), index + 1);
         const key = dateKey(date);
-        return <button type="button" key={key} ref={node => { if (node) dayRefs.current.set(key, node); else dayRefs.current.delete(key); }} disabled={disabled || key < todayKey || Boolean(lastDate && key > dateKey(lastDate))} tabIndex={key === focusDayInView ? 0 : -1} aria-label={formatDay(date)} aria-pressed={selected === key} aria-current={key === todayKey ? 'date' : undefined} className={selected === key ? 'selected-day' : ''} onFocus={() => setFocused(key)} onClick={() => { setFocused(key); onSelect(key); }} onKeyDown={event => handleKey(event, date)}>{index + 1}</button>;
+        return <button type="button" key={key} ref={node => { if (node) dayRefs.current.set(key, node); else dayRefs.current.delete(key); }} disabled={disabled || key < todayKey} tabIndex={key === focusDayInView ? 0 : -1} aria-label={formatDay(date)} aria-pressed={selected === key} aria-current={key === todayKey ? 'date' : undefined} className={selected === key ? 'selected-day' : ''} onFocus={() => setFocused(key)} onClick={() => { setFocused(key); onSelect(key); }} onKeyDown={event => handleKey(event, date)}>{index + 1}</button>;
       })}
     </div>
   </div>;

@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cinemaSlot, describeSlot } from '../src/cinema/slots.ts';
 
-export function discordEmbed(when, zone) {
+export function discordEmbed(when) {
   return {
     allowed_mentions: { parse: [] },
     embeds: [{
@@ -14,8 +14,7 @@ export function discordEmbed(when, zone) {
       color: 0x942D48,
       fields: [
         { name: 'Участница', value: 'Даша', inline: true },
-        { name: 'Лондон', value: describeSlot(when, 'Europe/London'), inline: true },
-        { name: 'Местное время Даши', value: describeSlot(when, zone), inline: true },
+        { name: 'По Москве', value: describeSlot(when) + ' МСК', inline: true },
         { name: 'Время встречи', value: `<t:${Math.floor(when.getTime() / 1000)}:F>` },
       ],
       footer: { text: 'Our Little Pictures' },
@@ -38,10 +37,9 @@ async function readSelection(request) {
     chunks.push(chunk);
   }
   try {
-    const { date, time, zone } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (typeof date !== 'string' || typeof time !== 'string' || typeof zone !== 'string' || zone.length > 80) return null;
-    const timeZone = new Intl.DateTimeFormat('ru-RU', { timeZone: zone }).resolvedOptions().timeZone;
-    return { date, time, zone: timeZone };
+    const { date, time } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (typeof date !== 'string' || typeof time !== 'string') return null;
+    return { date, time };
   } catch {
     return null;
   }
@@ -114,9 +112,9 @@ export function createRsvpServer({ origin, token, statePath, deliver, now = () =
           clearLock = true;
           return send(200, receipt);
         }
-        await lock.writeFile(JSON.stringify({ when: when.toISOString(), zone: selection.zone }));
+        await lock.writeFile(JSON.stringify({ when: when.toISOString() }));
         await lock.sync();
-        const discord = await deliver(discordEmbed(when, selection.zone));
+        const discord = await deliver(discordEmbed(when));
         if (!discord.ok) {
           clearLock = discord.status >= 400 && discord.status < 500;
           return send(clearLock ? 502 : 409);

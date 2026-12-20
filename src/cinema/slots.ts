@@ -1,22 +1,30 @@
-import { dateKey, meetingCalendarToday, resolveLondonAppointment } from '../story/dateUtils.ts';
+import { parseDate } from '../story/dateUtils.ts';
 
-export const cinemaTimes = ['17:00', '18:00', '19:00', '20:00'];
+export const cinemaZone = 'Europe/Moscow';
+export const firstCinemaTime = '12:00';
+export const lastCinemaTime = '22:00';
+export const cinemaTimes = Array.from({ length: 11 }, (_, index) => `${index + 12}:00`);
 
-export function lastBookingDate(now = new Date()) {
-  const date = meetingCalendarToday(now);
-  date.setDate(date.getDate() + 13);
-  return date;
+const moscowDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: cinemaZone, year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function cinemaCalendarToday(now = new Date()) {
+  const parts = Object.fromEntries(moscowDay.formatToParts(now).map(part => [part.type, part.value]));
+  return parseDate(`${parts.year}-${parts.month}-${parts.day}`)!;
 }
 
 export function cinemaSlot(day: string, time: string, now = new Date()) {
-  if (!cinemaTimes.includes(time) || day < dateKey(meetingCalendarToday(now)) || day > dateKey(lastBookingDate(now))) return null;
-  const date = resolveLondonAppointment(day, time);
-  return date && date > now ? date : null;
+  if (!parseDate(day) || !/^\d{2}:[0-5]\d$/.test(time) || time < firstCinemaTime || time > lastCinemaTime) return null;
+  const date = new Date(`${day}T${time}:00+03:00`);
+  return date > now ? date : null;
 }
 
-export function describeSlot(when: Date, zone: string) {
-  return new Intl.DateTimeFormat('ru-RU', {
-    timeZone: zone, day: 'numeric', month: 'long', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
-  }).format(when);
+const moscowSlot = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: cinemaZone, day: 'numeric', month: 'long', year: 'numeric',
+  hour: '2-digit', minute: '2-digit',
+});
+
+export function describeSlot(when: Date) {
+  return moscowSlot.format(when);
 }

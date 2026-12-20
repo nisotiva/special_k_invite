@@ -29,22 +29,15 @@ function londonOffsets(day: string): number[] {
   offsetCache.set(day, offsets);
   return offsets;
 }
-function londonAppointmentCandidates(day: string, time: string): Date[] {
-  if (!parseDate(day) || !/^([01]\d|2[0-3]):(00|15|30|45)$/.test(time)) return [];
+export function isFutureAppointment(day: string, time: string, now = new Date()): boolean {
+  if (!parseDate(day) || !/^([01]\d|2[0-3]):(00|15|30|45)$/.test(time)) return false;
   const naive = Date.parse(`${day}T${time}:00Z`);
   // Derive timezone offsets around the selected day, including either side of a DST change.
-  return londonOffsets(day).map(offset => new Date(naive - offset)).filter(candidate => {
-
+  return londonOffsets(day).some(offset => {
+    const candidate = new Date(naive - offset);
     const local = londonParts(candidate);
-    return local.day === day && local.time === time;
+    return local.day === day && local.time === time && candidate.getTime() > now.getTime();
   });
-}
-export function resolveLondonAppointment(day: string, time: string): Date | null {
-  const candidates = londonAppointmentCandidates(day, time);
-  return candidates.length === 1 ? candidates[0] : null;
-}
-export function isFutureAppointment(day: string, time: string, now = new Date()): boolean {
-  return londonAppointmentCandidates(day, time).some(candidate => candidate > now);
 }
 export function formatDate(value: string): string {
   const date = parseDate(value);

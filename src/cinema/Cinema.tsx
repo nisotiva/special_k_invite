@@ -33,7 +33,7 @@ function RecordDeck({ track, solved, playing }: { track: typeof tracks[number]; 
   const [coverError, setCoverError] = useState(false);
   return <div className={`deck ${solved ? 'deck-solved' : ''}`} aria-hidden="true">
     <div className="hardware-shadow" />
-    <div className={`vinyl ${playing || solved ? 'vinyl-active' : ''}`}>
+    <div className={`vinyl ${solved ? (playing ? 'vinyl-active' : 'vinyl-active vinyl-paused') : ''}`}>
       <div className="vinyl-label"><span>☉<br />☾</span>
         {solved && !coverError && <img src={asset(track.cover)} alt="" onError={() => setCoverError(true)} />}
       </div>
@@ -53,12 +53,12 @@ function Projection({ complete }: { complete: () => void }) {
       return;
     }
     const tick = window.setInterval(() => setCount(previous => Math.max(0, previous - 1)), 850);
-    const finish = window.setTimeout(complete, 3500);
+    const finish = window.setTimeout(complete, 4100);
     return () => { window.clearInterval(tick); window.clearTimeout(finish); };
   }, [complete]);
   return <div className={`projection ${count === 0 ? 'curtains-open' : ''}`}>
     <div className="projector" aria-hidden="true"><i /><i /><b /></div>
-    <div className="projection-screen" aria-hidden="true"><span>{count || '✦'}</span></div>
+    <div className="projection-screen" aria-hidden="true"><span key={count}>{count || '✦'}</span></div>
     <div className="curtain curtain-left" /><div className="curtain curtain-right" />
     <button className="secondary projection-skip" onClick={complete}>Открыть приглашение</button>
   </div>;
@@ -70,10 +70,12 @@ function Ticket({ accept }: { accept: () => void }) {
     <div className="ticket-body">
       <p className="small-caps">Кинобилет для Даши</p>
       <h1>Два голоса,<br />одна история</h1>
-      <p>Моя дорогая Луна, у каждой прекрасной истории есть свой саундтрек. Наш ты уже прекрасно знаешь.</p>
-      <p>А теперь пришло время подарить наши голоса другим историям.</p>
-      <p>Приглашаю тебя на наше маленькое киносвидание, где главными актерами будем мы. Будем озвучивать фильмы, импровизировать, смеяться и создавать наши собственные версии чужих историй.</p>
-      <p className="signature">С любовью, твое Солнце</p>
+      <p className="signature ticket-greeting">Моя дорогая Луна!</p>
+      <p>У каждой прекрасной истории есть свой саундтрек, и наш ты уже прекрасно знаешь.</p>
+      <p>Однажды ты упомянула, что хотела бы попробовать себя в озвучке фильмов. И хоть, возможно, ты уже забыла об этом маленьком разговоре, я запомнил)</p>
+      <p>Поэтому приглашаю тебя на наше маленькое киносвидание, где на этот раз мы будем не зрителями, а актерами. Будем озвучивать героев фильмов, импровизировать, смеяться и создавать свои собственные версии их историй.</p>
+      <p>Мне хочется, чтобы мы вместе исполняли даже самые маленькие твои желания.</p>
+      <p className="signature"><strong><em>С любовью, твое Солнце.</em></strong></p>
       <button className="primary" onClick={accept}>Принимаю главную роль</button>
     </div>
   </section>;
@@ -83,6 +85,8 @@ export function Cinema() {
   const [progress, setProgress] = useState(readProgress);
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [dimming, setDimming] = useState(false);
+  const dimTimer = useRef<number | undefined>(undefined);
   const stageFocus = useRef<HTMLDivElement>(null);
   const track = tracks[progress.index];
   const record = useRecord(track);
@@ -101,6 +105,8 @@ export function Cinema() {
     setProgress(previous => ({ ...previous, stage: value }));
   }
 
+  useEffect(() => () => window.clearTimeout(dimTimer.current), []);
+
   const openTicket = useCallback(() => setProgress(previous => ({ ...previous, stage: 'ticket' })), []);
 
   function submit(event: FormEvent) {
@@ -117,16 +123,27 @@ export function Cinema() {
   }
 
   function next() {
-    if (isLast && record.playing) return;
-    record.reset();
+    if (dimming || (isLast && record.playing)) return;
+    record.reset(true);
     setAnswer('');
     setFeedback('');
-    if (isLast) changeStage('projection');
-    else setProgress({ stage: 'quest', index: index + 1, solved: false, hints: 0 });
+    if (isLast) {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        openTicket();
+        return;
+      }
+      setDimming(true);
+      dimTimer.current = window.setTimeout(() => {
+        setDimming(false);
+        changeStage('projection');
+      }, 460);
+    } else setProgress({ stage: 'quest', index: index + 1, solved: false, hints: 0 });
   }
 
   function restart() {
     if (!window.confirm('Начать квест с первой пластинки?')) return;
+    window.clearTimeout(dimTimer.current);
+    setDimming(false);
     record.reset();
     setAnswer('');
     setFeedback('');
@@ -140,10 +157,10 @@ export function Cinema() {
       {stage !== 'intro' && stage !== 'projection' && <button className="secondary" onClick={restart}>Начать заново</button>}
     </header>
     <div ref={stageFocus} className="cinema-stage" tabIndex={-1}>
-      {(stage === 'intro' || stage === 'quest') && <div className="cinema-split">
+      {(stage === 'intro' || stage === 'quest') && <div className={dimming ? "cinema-split dimming" : "cinema-split"}>
         <div className="deck-column">
           <Moon count={count} />
-          <RecordDeck key={track.id} track={track} solved={solved} playing={record.playing} />
+          <RecordDeck key={track.id} track={track} solved={solved} playing={record.playing || Boolean(record.notice)} />
         </div>
         {stage === 'intro' ? <section className="cinema-copy">
           <div className="small-caps">Our Little Cinema</div>
@@ -152,9 +169,9 @@ export function Cinema() {
           <p>У каждой прекрасной истории есть свой саундтрек. И сегодня я хочу проверить, насколько хорошо ты помнишь наш.</p>
           <p>Семь пластинок, семь песен и один маленький сюрприз, который ждет тебя в конце.</p>
           <button className="primary" onClick={() => { record.unlock(); changeStage('quest'); }}>Поставить первую пластинку <span aria-hidden="true">↗</span></button>
-        </section> : <section className="cinema-copy quest-copy">
+        </section> : <section key={track.id} className="cinema-copy quest-copy">
           <p className="small-caps">Пластинка {index + 1} из {tracks.length}</p>
-          <h1>{solved ? track.title : 'Вспомни слова'}</h1>
+          <h1 key={solved ? 'title' : 'prompt'} className={solved ? 'answer-reveal' : undefined}>{solved ? track.title : 'Вспомни слова'}</h1>
           {solved && <p className="artist">{track.artist}</p>}
           <p className={`lyrics ${solved ? 'lyrics-solved' : ''}`}>{track.lyrics.split('___').map((text, i) => <span key={i}>
             {i > 0 && <strong className="lyric-blank">{solved ? track.answers[0] : (answer.trim() || '______')}</strong>}{text}</span>)}</p>
@@ -169,11 +186,11 @@ export function Cinema() {
               {hints === 3 ? 'Все подсказки открыты' : 'Открыть подсказку'}
             </button>
             <div aria-live="polite">
-              {hints > 0 && <ol className="hints">{track.hints.slice(0, hints).map((hint, i) => <li key={hint}>{['Исполнитель', 'Песня', 'Пропуск'][i]} · {hint}</li>)}</ol>}
-              {feedback && <p className="feedback">{feedback}</p>}
+              {hints > 0 && <ol className="hints">{track.hints.slice(0, hints).map((hint, i) => <li className="hint-reveal" key={hint}>{['Исполнитель', 'Песня', 'Пропуск'][i]} · {hint}</li>)}</ol>}
+              {feedback && <p key={feedback} className="feedback answer-reveal">{feedback}</p>}
             </div>
           </> : <>
-            <p className="feedback" role="status">{track.message}</p>
+            <p className="feedback answer-reveal" role="status">{track.message}</p>
             <div className="sound-controls">
               <button className="secondary" onClick={() => record.playing ? record.stop() : void record.play()}>
                 {record.playing ? 'Пауза' : 'Воспроизвести'}
@@ -183,7 +200,7 @@ export function Cinema() {
               <progress aria-label="Воспроизведение" max={track.duration} value={record.elapsed} />
               {record.notice && <span role="status">{record.notice}</span>}
             </div>
-            <button className="primary" disabled={isLast && record.playing} onClick={next}>{isLast ? 'Открыть сюрприз' : 'Следующая пластинка'} <span aria-hidden="true">↗</span></button>
+            <button className="primary answer-reveal" disabled={dimming || (isLast && record.playing)} onClick={next}>{isLast ? 'Открыть сюрприз' : 'Следующая пластинка'} <span aria-hidden="true">↗</span></button>
           </>}
         </section>}
       </div>}
