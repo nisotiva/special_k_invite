@@ -106,7 +106,7 @@ export function useRecord(track: typeof tracks[number]) {
     } catch {
       if (cycle.current !== request) return;
       setPlaying(false);
-      setNotice(element.error ? 'Аудиофрагмент пока недоступен.' : 'Нажми «Воспроизвести», чтобы включить звук.');
+      setNotice(element.error ? 'Аудиофрагмент пока недоступен.' : 'Нажми «Слушать пластинку», чтобы включить звук.');
     }
   }
 

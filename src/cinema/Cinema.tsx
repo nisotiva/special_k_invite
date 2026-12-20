@@ -213,7 +213,7 @@ export function Cinema() {
   return <main className={`cinema cinema-${stage}`} style={{ '--track-color': track.color } as CSSProperties}>
     <audio ref={record.audio} preload="none" onTimeUpdate={record.updateTime} onEnded={record.onEnded} />
     <header className="cinema-header">
-      <span className="brand"><i aria-hidden="true">☉</i> OUR LITTLE WORLD</span>
+      <span className="brand"><i aria-hidden="true">☉</i> OUR LITTLE CINEMA</span>
       {stage !== 'intro' && stage !== 'projection' && <button className="secondary" onClick={restart}>Начать заново</button>}
     </header>
     <div ref={stageFocus} className="cinema-stage" tabIndex={-1}>
@@ -251,13 +251,18 @@ export function Cinema() {
             </div>
           </div> : <div className="quest-result">
             <p className="feedback" role="status">{track.message}</p>
-            <div className="sound-controls">
-              <button className="secondary" onClick={() => record.playing ? record.stop() : void record.play()}>
-                {record.playing ? 'Пауза' : 'Воспроизвести'}
-              </button>
-              <button className="secondary" onClick={() => void record.play(true)}>Сначала</button>
-              <label>Громкость <input type="range" min="0" max="1" step="0.01" value={record.volume} onChange={event => record.setVolume(event.target.valueAsNumber)} /></label>
+            <div className="sound-controls" role="group" aria-label="Управление пластинкой">
+              <div className="sound-actions">
+                <button className="sound-play" onClick={() => record.playing ? record.stop() : void record.play()}>
+                  <i className={record.playing ? 'sound-icon sound-pause-icon' : 'sound-icon sound-play-icon'} aria-hidden="true" />
+                  {record.playing ? 'Пауза' : 'Слушать пластинку'}
+                </button>
+                <button className="sound-restart" onClick={() => void record.play(true)}>
+                  <i aria-hidden="true">↺</i> С начала
+                </button>
+              </div>
               <progress aria-label="Воспроизведение" max={track.duration} value={record.elapsed} />
+              <label>Громкость <input type="range" min="0" max="1" step="0.01" value={record.volume} onChange={event => record.setVolume(event.target.valueAsNumber)} /></label>
               {record.notice && <span role="status">{record.notice}</span>}
             </div>
             <button className="primary" aria-disabled={transition === 'next'} disabled={dimming} onClick={next}>{isLast ? 'Открыть сюрприз' : 'Следующая пластинка'} <span aria-hidden="true">↗</span></button>
