@@ -1,7 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Cinema } from '../src/cinema/Cinema';
+import { Booking } from '../src/cinema/Booking';
+import { cinemaCalendarToday, cinemaSlot } from '../src/cinema/slots';
 import { checkAnswer, tracks } from '../src/cinema/tracks';
+import { dateKey } from '../src/story/dateUtils';
 
 beforeEach(() => {
   localStorage.clear();
@@ -12,6 +15,33 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Our Little Cinema', () => {
+  it('accepts future Moscow times from noon through 22:00', () => {
+    const now = new Date('2030-12-01T22:01:00Z');
+    expect(dateKey(cinemaCalendarToday(now))).toBe('2030-12-02');
+    expect(cinemaSlot('2030-12-01', '22:00', now)).toBeNull();
+    expect(cinemaSlot('2030-12-02', '11:59', now)).toBeNull();
+    expect(cinemaSlot('2030-12-02', '12:00', now)?.toISOString()).toBe('2030-12-02T09:00:00.000Z');
+    expect(cinemaSlot('2032-02-29', '21:59', now)?.toISOString()).toBe('2032-02-29T18:59:00.000Z');
+    expect(cinemaSlot('2032-02-29', '22:00', now)?.toISOString()).toBe('2032-02-29T19:00:00.000Z');
+    expect(cinemaSlot('2032-02-29', '22:01', now)).toBeNull();
+  });
+
+  it.each([true, false])('offers Moscow date and time for manual sending (clipboard available: %s)', async available => {
+    const writeText = vi.fn(async () => { if (!available) throw new Error('Clipboard is blocked'); });
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    render(<Booking back={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Следующий месяц' }));
+    const dates = screen.getByRole('group', { name: 'Выбор даты' });
+    fireEvent.click(within(dates).getAllByRole('button')[0]);
+    fireEvent.click(screen.getByRole('button', { name: '19:00' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    expect(screen.getByRole('heading', { name: 'Отправь мне её' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Скопировать дату и время' }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/19:00 МСК$/));
+    if (available) expect(await screen.findByText('Дата и время скопированы.')).toBeTruthy();
+    else expect(await screen.findByRole('textbox', { name: 'Дата и время для копирования' })).toBeTruthy();
+  });
+
   it('normalizes answers and reserves the original name for personalized feedback', () => {
     expect(checkAnswer(tracks[1], '  ЛЮБИТЬ,  ОДНУ! ')).toBe('correct');
     expect(checkAnswer(tracks[4], 'мёдведь')).toBe('correct');
