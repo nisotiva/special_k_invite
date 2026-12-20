@@ -8,7 +8,7 @@ const questSwitchMs = 160;
 type QuestTransition = 'solve' | 'next';
 
 type Stage = 'intro' | 'quest' | 'projection' | 'ticket' | 'booking';
-type Progress = { stage: Stage; index: number; solved: boolean; hints: number };
+type Progress = { stage: Stage; index: number; solved: boolean; hints: number; lastTrackAttempts?: number };
 const first: Progress = { stage: 'intro', index: 0, solved: false, hints: 0 };
 const progressKey = 'our-little-cinema:progress:v1';
 
@@ -18,7 +18,12 @@ function readProgress(): Progress {
     if (data && Number.isInteger(data.index) && data.index >= 0 && data.index < tracks.length
       && typeof data.solved === 'boolean' && Number.isInteger(data.hints) && data.hints >= 0 && data.hints <= 3
       && ['intro', 'quest', 'projection', 'ticket', 'booking'].includes(data.stage)) {
-      return { ...data, stage: data.stage === 'projection' ? 'ticket' : data.stage };
+      const attempts = data.lastTrackAttempts;
+      return {
+        ...data,
+        stage: data.stage === 'projection' ? 'ticket' : data.stage,
+        lastTrackAttempts: Number.isInteger(attempts) && attempts > 0 ? attempts : undefined,
+      };
     }
   } catch { /* Storage may be disabled. */ }
   return first;
@@ -99,6 +104,7 @@ export function Cinema() {
   const record = useRecord(track);
   const { stage, index, solved, hints } = progress;
   const isLast = index === tracks.length - 1;
+  const solvedMessage = isLast && progress.lastTrackAttempts === 1 ? 'Да-да, наша дочка :)' : track.message;
   const count = stage === 'intro' ? 0 : stage === 'quest' ? index + Number(solved) : tracks.length;
 
   useEffect(() => {
@@ -163,6 +169,7 @@ export function Cinema() {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!answer.trim() || solved || transition) return;
+    if (isLast) setProgress(previous => ({ ...previous, lastTrackAttempts: (previous.lastTrackAttempts ?? 0) + 1 }));
     const result = checkAnswer(track, answer);
     if (result === 'original') setFeedback('По оригиналу правильно, но вспомни, как мы решили назвать нашу доченьку ❤️');
     else if (result === 'try-again') setFeedback('Может, вспомнишь, если пропоёшь строчку? Можно взять подсказку.');
@@ -250,7 +257,7 @@ export function Cinema() {
               {feedback && <p key={feedback} className="feedback answer-reveal">{feedback}</p>}
             </div>
           </div> : <div className="quest-result">
-            <p className="feedback" role="status">{track.message}</p>
+            <p className="feedback" role="status">{solvedMessage}</p>
             <div className="sound-controls" role="group" aria-label="Управление пластинкой">
               <div className="sound-actions">
                 <button className="sound-play" onClick={() => record.playing ? record.stop() : void record.play()}>

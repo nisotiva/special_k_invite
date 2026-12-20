@@ -22,6 +22,19 @@ describe('Our Little Cinema', () => {
     expect(checkAnswer(tracks[6], 'Амелия')).toBe('correct');
   });
 
+  it('shows and preserves the first-attempt message for the final record', () => {
+    localStorage.setItem('our-little-cinema:progress:v1', JSON.stringify({
+      stage: 'quest', index: 6, solved: false, hints: 0,
+    }));
+    const initial = render(<Cinema />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Пропущенные слова' }), { target: { value: 'Амелия' } });
+    fireEvent.click(screen.getByText('Проверить'));
+    expect(screen.getByText('Да-да, наша дочка :)')).toBeTruthy();
+    initial.unmount();
+    render(<Cinema />);
+    expect(screen.getByText('Да-да, наша дочка :)')).toBeTruthy();
+  });
+
   it('completes seven tracks without media and gates the ticket behind the answers', async () => {
     const initial = render(<Cinema />);
     fireEvent.click(screen.getByRole('button', { name: /Поставить первую/ }));
