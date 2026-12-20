@@ -8,7 +8,7 @@ import { createRsvpServer } from './cinema-rsvp.mjs';
 import { cinemaCalendarToday, cinemaSlot } from '../src/cinema/slots.ts';
 import { dateKey } from '../src/story/dateUtils.ts';
 
-test('RSVP checks access and slots, retries a rejection and stores one successful receipt', async t => {
+test('RSVP checks access and slots, retries a rejection and stores one successful receipt', { timeout: 15000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'cinema-rsvp-'));
   const origin = 'https://invites.example';
   const token = 'test-cinema-token-with-sufficient-length';
@@ -41,13 +41,15 @@ test('RSVP checks access and slots, retries a rejection and stores one successfu
     method: 'POST',
     headers: { Origin: origin, Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
   });
   const selection = { date: '2030-12-02', time: '19:37' };
   assert.equal((await post(selection, 'wrong-token')).status, 401);
   assert.equal((await post({ ...selection, time: '07:15' })).status, 400);
   assert.equal((await post(selection)).status, 502);
   const pending = post(selection);
-  await started;
+  const sendState = await Promise.race([started.then(() => 'started'), pending.then(response => response.status)]);
+  assert.equal(sendState, 'started', 'Second delivery must reach the webhook mock');
   assert.equal((await post(selection)).status, 409);
   release();
   assert.deepEqual(await (await pending).json(), { when: '2030-12-02T16:37:00.000Z' });
