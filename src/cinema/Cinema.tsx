@@ -176,7 +176,7 @@ export function Cinema() {
   }
 
   function next() {
-    if (transition || dimming || (isLast && record.playing)) return;
+    if (transition || dimming) return;
     if (!isLast) {
       switchQuest('next', () => {
         record.reset(true);
@@ -260,7 +260,7 @@ export function Cinema() {
               <progress aria-label="Воспроизведение" max={track.duration} value={record.elapsed} />
               {record.notice && <span role="status">{record.notice}</span>}
             </div>
-            <button className="primary" aria-disabled={transition === 'next'} disabled={dimming || (isLast && record.playing)} onClick={next}>{isLast ? 'Открыть сюрприз' : 'Следующая пластинка'} <span aria-hidden="true">↗</span></button>
+            <button className="primary" aria-disabled={transition === 'next'} disabled={dimming} onClick={next}>{isLast ? 'Открыть сюрприз' : 'Следующая пластинка'} <span aria-hidden="true">↗</span></button>
           </div>}
         </section></div>}
       </div>}
