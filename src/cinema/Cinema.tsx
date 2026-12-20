@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { Booking } from './Booking';
 import { tracks, checkAnswer } from './tracks';
 import { asset, useRecord } from './useRecord';
+
+const questSwitchMs = 160;
+type QuestTransition = 'solve' | 'next';
 
 type Stage = 'intro' | 'quest' | 'projection' | 'ticket' | 'booking';
 type Progress = { stage: Stage; index: number; solved: boolean; hints: number };
@@ -86,6 +89,10 @@ export function Cinema() {
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState('');
   const [dimming, setDimming] = useState(false);
+  const [transition, setTransition] = useState<QuestTransition | null>(null);
+  const transitionTimer = useRef<number | undefined>(undefined);
+  const questFrame = useRef<HTMLDivElement>(null);
+  const questHeading = useRef<HTMLHeadingElement>(null);
   const dimTimer = useRef<number | undefined>(undefined);
   const stageFocus = useRef<HTMLDivElement>(null);
   const track = tracks[progress.index];
@@ -98,51 +105,104 @@ export function Cinema() {
     try { localStorage.setItem(progressKey, JSON.stringify(progress)); } catch { /* Optional. */ }
   }, [progress]);
   useEffect(() => {
-    if (stage !== 'intro') stageFocus.current?.focus();
+    if (stage !== 'intro' && stage !== 'quest') stageFocus.current?.focus({ preventScroll: true });
+  }, [stage]);
+
+  useEffect(() => {
+    const heading = questHeading.current;
+    if (stage !== 'quest' || !heading) return;
+    heading.focus({ preventScroll: true });
+    if (index > 0) heading.scrollIntoView?.({
+      block: 'nearest',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
   }, [stage, index]);
+
+  useEffect(() => {
+    if (stage === 'quest' && solved) questHeading.current?.focus({ preventScroll: true });
+  }, [stage, solved]);
+
+  useLayoutEffect(() => {
+    const frame = questFrame.current;
+    const content = frame?.firstElementChild;
+    if (!frame || !(content instanceof HTMLElement)) return;
+    function resize() {
+      if (frame && content instanceof HTMLElement) frame.style.blockSize = `${content.offsetHeight}px`;
+    }
+    resize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [stage, index, solved, hints, feedback, record.notice]);
 
   function changeStage(value: Stage) {
     setProgress(previous => ({ ...previous, stage: value }));
   }
 
-  useEffect(() => () => window.clearTimeout(dimTimer.current), []);
+  function switchQuest(kind: QuestTransition, commit: () => void) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      commit();
+      return;
+    }
+    setTransition(kind);
+    transitionTimer.current = window.setTimeout(() => {
+      transitionTimer.current = undefined;
+      commit();
+      setTransition(null);
+    }, questSwitchMs);
+  }
+
+  useEffect(() => () => {
+    window.clearTimeout(dimTimer.current);
+    window.clearTimeout(transitionTimer.current);
+  }, []);
 
   const openTicket = useCallback(() => setProgress(previous => ({ ...previous, stage: 'ticket' })), []);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!answer.trim() || solved) return;
+    if (!answer.trim() || solved || transition) return;
     const result = checkAnswer(track, answer);
     if (result === 'original') setFeedback('По оригиналу правильно, но вспомни, как мы решили назвать нашу доченьку ❤️');
     else if (result === 'try-again') setFeedback('Может, вспомнишь, если пропоёшь строчку? Можно взять подсказку.');
     else {
-      setFeedback('');
-      setProgress(previous => ({ ...previous, solved: true }));
       void record.play(true);
+      switchQuest('solve', () => {
+        setFeedback('');
+        setProgress(previous => ({ ...previous, solved: true }));
+      });
     }
   }
 
   function next() {
-    if (dimming || (isLast && record.playing)) return;
+    if (transition || dimming || (isLast && record.playing)) return;
+    if (!isLast) {
+      switchQuest('next', () => {
+        record.reset(true);
+        setAnswer('');
+        setFeedback('');
+        setProgress({ stage: 'quest', index: index + 1, solved: false, hints: 0 });
+      });
+      return;
+    }
     record.reset(true);
-    setAnswer('');
-    setFeedback('');
-    if (isLast) {
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        openTicket();
-        return;
-      }
-      setDimming(true);
-      dimTimer.current = window.setTimeout(() => {
-        setDimming(false);
-        changeStage('projection');
-      }, 460);
-    } else setProgress({ stage: 'quest', index: index + 1, solved: false, hints: 0 });
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      openTicket();
+      return;
+    }
+    setDimming(true);
+    dimTimer.current = window.setTimeout(() => {
+      setDimming(false);
+      changeStage('projection');
+    }, 460);
   }
 
   function restart() {
     if (!window.confirm('Начать квест с первой пластинки?')) return;
     window.clearTimeout(dimTimer.current);
+    window.clearTimeout(transitionTimer.current);
+    setTransition(null);
     setDimming(false);
     record.reset();
     setAnswer('');
@@ -157,10 +217,10 @@ export function Cinema() {
       {stage !== 'intro' && stage !== 'projection' && <button className="secondary" onClick={restart}>Начать заново</button>}
     </header>
     <div ref={stageFocus} className="cinema-stage" tabIndex={-1}>
-      {(stage === 'intro' || stage === 'quest') && <div className={dimming ? "cinema-split dimming" : "cinema-split"}>
+      {(stage === 'intro' || stage === 'quest') && <div className={`cinema-split${dimming ? " dimming" : ""}`} data-quest-transition={transition ?? undefined}>
         <div className="deck-column">
           <Moon count={count} />
-          <RecordDeck key={track.id} track={track} solved={solved} playing={record.playing || Boolean(record.notice)} />
+          <div className="record-frame"><div className="record-surface" key={track.id}><RecordDeck track={track} solved={solved} playing={record.playing || Boolean(record.notice)} /></div></div>
         </div>
         {stage === 'intro' ? <section className="cinema-copy">
           <div className="small-caps">Our Little Cinema</div>
@@ -169,28 +229,28 @@ export function Cinema() {
           <p>У каждой прекрасной истории есть свой саундтрек. И сегодня я хочу проверить, насколько хорошо ты помнишь наш.</p>
           <p>Семь пластинок, семь песен и один маленький сюрприз, который ждет тебя в конце.</p>
           <button className="primary" onClick={() => { record.unlock(); changeStage('quest'); }}>Поставить первую пластинку <span aria-hidden="true">↗</span></button>
-        </section> : <section key={track.id} className="cinema-copy quest-copy">
+        </section> : <div ref={questFrame} className="quest-frame"><section key={track.id} className="cinema-copy quest-copy">
           <p className="small-caps">Пластинка {index + 1} из {tracks.length}</p>
-          <h1 key={solved ? 'title' : 'prompt'} className={solved ? 'answer-reveal' : undefined}>{solved ? track.title : 'Вспомни слова'}</h1>
+          <h1 key={solved ? "answer" : "question"} ref={questHeading} tabIndex={-1} className={solved ? "answer-reveal" : undefined}>{solved ? track.title : 'Вспомни слова'}</h1>
           {solved && <p className="artist">{track.artist}</p>}
           <p className={`lyrics ${solved ? 'lyrics-solved' : ''}`}>{track.lyrics.split('___').map((text, i) => <span key={i}>
             {i > 0 && <strong className="lyric-blank">{solved ? track.answers[0] : (answer.trim() || '______')}</strong>}{text}</span>)}</p>
-          {!solved ? <>
-            <form onSubmit={submit} className="answer-form">
+          {!solved ? <div className="quest-inputs">
+            <form onSubmit={submit} className="answer-form" aria-busy={transition === 'solve'}>
               <label htmlFor="song-answer">Пропущенные слова</label>
               <div><input id="song-answer" value={answer} maxLength={48} autoComplete="off" spellCheck={false}
                 onChange={event => { setAnswer(event.target.value); setFeedback(''); }} required placeholder="Твой ответ" />
-              <button className="primary" type="submit">Проверить</button></div>
+              <button className="primary" type="submit" aria-disabled={transition === 'solve'}>Проверить</button></div>
             </form>
-            <button className="secondary hint-button" disabled={hints === 3} onClick={() => setProgress(previous => ({ ...previous, hints: previous.hints + 1 }))}>
+            <button className="secondary hint-button" disabled={hints === 3 || transition !== null} onClick={() => setProgress(previous => ({ ...previous, hints: previous.hints + 1 }))}>
               {hints === 3 ? 'Все подсказки открыты' : 'Открыть подсказку'}
             </button>
             <div aria-live="polite">
               {hints > 0 && <ol className="hints">{track.hints.slice(0, hints).map((hint, i) => <li className="hint-reveal" key={hint}>{['Исполнитель', 'Песня', 'Пропуск'][i]} · {hint}</li>)}</ol>}
               {feedback && <p key={feedback} className="feedback answer-reveal">{feedback}</p>}
             </div>
-          </> : <>
-            <p className="feedback answer-reveal" role="status">{track.message}</p>
+          </div> : <div className="quest-result">
+            <p className="feedback" role="status">{track.message}</p>
             <div className="sound-controls">
               <button className="secondary" onClick={() => record.playing ? record.stop() : void record.play()}>
                 {record.playing ? 'Пауза' : 'Воспроизвести'}
@@ -200,9 +260,9 @@ export function Cinema() {
               <progress aria-label="Воспроизведение" max={track.duration} value={record.elapsed} />
               {record.notice && <span role="status">{record.notice}</span>}
             </div>
-            <button className="primary answer-reveal" disabled={dimming || (isLast && record.playing)} onClick={next}>{isLast ? 'Открыть сюрприз' : 'Следующая пластинка'} <span aria-hidden="true">↗</span></button>
-          </>}
-        </section>}
+            <button className="primary" aria-disabled={transition === 'next'} disabled={dimming || (isLast && record.playing)} onClick={next}>{isLast ? 'Открыть сюрприз' : 'Следующая пластинка'} <span aria-hidden="true">↗</span></button>
+          </div>}
+        </section></div>}
       </div>}
       {stage === 'projection' && <Projection complete={openTicket} />}
       {stage === 'ticket' && <Ticket accept={() => changeStage('booking')} />}

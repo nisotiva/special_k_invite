@@ -246,7 +246,27 @@ body { margin: 0; }
 .cinema-intro .cinema-copy > :nth-child(3) { animation-delay: .17s; }
 .cinema-intro .cinema-copy > :nth-child(n+4) { animation-delay: .24s; }
 .cinema-intro .cinema-copy > .primary { animation-delay: .32s; }
-.quest-copy { animation: detail-in .5s var(--ease-out) both; }
+.cinema-quest .cinema-stage { align-items: start; overflow-anchor: none; }
+.cinema-quest .cinema-split { align-items: start; }
+.quest-frame {
+  min-inline-size: 0;
+  margin-block-start: clamp(24px, 5.5vw, 86px);
+  transition: block-size .34s var(--ease-out);
+}
+.quest-copy { animation: quest-in .34s var(--ease-out) backwards; }
+.quest-copy h1:focus { outline: none; }
+.cinema-quest .record-surface { animation: quest-in .34s var(--ease-out) backwards; }
+.quest-result { animation: quest-in .34s var(--ease-out) backwards; }
+.quest-result > .primary { margin-top: .8rem; }
+[data-quest-transition="solve"] .quest-inputs,
+[data-quest-transition="next"] .quest-copy,
+[data-quest-transition="next"] .record-surface {
+  animation: quest-out .16s ease-in both;
+  pointer-events: none;
+}
+@media (max-width: 740px) {
+  .quest-frame { margin-block-start: 0; }
+}
 .cinema-split.dimming { animation: dim-record .46s ease-in both; pointer-events: none; }
 
 .cinema button {
@@ -295,7 +315,7 @@ body { margin: 0; }
   animation: lyric-light .85s ease-out both;
 }
 .sound-controls { animation-delay: .12s; }
-.quest-copy > .primary.answer-reveal { animation-delay: .17s; }
+
 
 .projection {
   background: #100a10;
@@ -379,6 +399,8 @@ body { margin: 0; }
 
 @keyframes detail-in { from { opacity: 0; translate: 0 9px; } to { opacity: 1; translate: 0 0; } }
 @keyframes deck-in { from { opacity: 0; translate: 0 15px; scale: .98; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes quest-in { from { opacity: 0; translate: 0 5px; } to { opacity: 1; translate: 0 0; } }
+@keyframes quest-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 -4px; } }
 @keyframes dim-record { to { opacity: 0; scale: .985; } }
 @keyframes projector-start { from { opacity: .15; filter: brightness(.5); } to { opacity: 1; filter: brightness(1); } }
 @keyframes light-deck { from { opacity: 0; } 35% { opacity: 1; } to { opacity: .72; } }
