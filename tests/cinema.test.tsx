@@ -9,7 +9,7 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Our Little Cinema', () => {
   it('normalizes answers and reserves the original name for personalized feedback', () => {
@@ -33,6 +33,24 @@ describe('Our Little Cinema', () => {
     initial.unmount();
     render(<Cinema />);
     expect(screen.getByText('Да-да, наша дочка :)')).toBeTruthy();
+  });
+
+  it('plays through the media element when Web Audio stays suspended', async () => {
+    const connectMedia = vi.fn();
+    vi.stubGlobal('AudioContext', class {
+      state = 'suspended';
+      createGain = () => ({ gain: { value: 0 } });
+      createMediaElementSource = connectMedia;
+      resume = () => new Promise<void>(() => {});
+      close = async () => {};
+    });
+    vi.mocked(HTMLMediaElement.prototype.play).mockResolvedValue();
+    render(<Cinema />);
+    fireEvent.click(screen.getByRole('button', { name: /Поставить первую/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Пропущенные слова' }), { target: { value: 'ноября' } });
+    fireEvent.click(screen.getByText('Проверить'));
+    expect(await screen.findByRole('button', { name: 'Пауза' })).toBeTruthy();
+    expect(connectMedia).not.toHaveBeenCalled();
   });
 
   it('completes seven tracks without media and gates the ticket behind the answers', async () => {

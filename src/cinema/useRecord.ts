@@ -4,7 +4,7 @@ import type { tracks } from './tracks';
 const fadeInSeconds = 0.9;
 const fadeOutSeconds = 0.42;
 const endFadeSeconds = 0.85;
-type Player = { context: AudioContext; gain: GainNode };
+type Player = { context: AudioContext; gain: GainNode; connected: boolean };
 
 export function asset(path: string) {
   return new URL(import.meta.env.BASE_URL + path, document.baseURI).href;
@@ -31,19 +31,32 @@ export function useRecord(track: typeof tracks[number]) {
   }, []);
 
   function unlock() {
-    if (!player.current && audio.current && typeof AudioContext !== 'undefined') {
-      const context = new AudioContext();
-      const gain = context.createGain();
-      gain.gain.value = 0;
-      context.createMediaElementSource(audio.current).connect(gain).connect(context.destination);
-      player.current = { context, gain };
-    }
-    if (player.current?.context.state === 'suspended') void player.current.context.resume().catch(() => {});
+    try {
+      if (!player.current && typeof AudioContext !== 'undefined') {
+        const context = new AudioContext();
+        const gain = context.createGain();
+        gain.gain.value = 0;
+        player.current = { context, gain, connected: false };
+      }
+      const context = player.current?.context;
+      if (context && context.state !== 'running') void context.resume().catch(() => {});
+    } catch { /* The media element can still play without Web Audio. */ }
+  }
+
+  function connectWhenReady(element: HTMLAudioElement) {
+    const engine = player.current;
+    // Routing through a suspended context makes a playing media element silent.
+    if (!engine || engine.connected || engine.context.state !== 'running') return;
+    try {
+      engine.context.createMediaElementSource(element).connect(engine.gain).connect(engine.context.destination);
+      engine.connected = true;
+      element.volume = 1;
+    } catch { /* Keep the native playback path when routing is unavailable. */ }
   }
 
   function setGain(value: number, seconds = 0) {
     const engine = player.current;
-    if (!engine) {
+    if (!engine?.connected) {
       const element = audio.current;
       if (!element) return;
       if (rampFrame.current !== undefined) window.cancelAnimationFrame(rampFrame.current);
@@ -110,6 +123,7 @@ export function useRecord(track: typeof tracks[number]) {
     unlock();
     window.clearTimeout(timer.current);
     const element = audio.current!;
+    connectWhenReady(element);
     const request = ++cycle.current;
     setNotice('');
     ending.current = false;
