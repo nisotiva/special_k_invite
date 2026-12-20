@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { tracks } from './tracks';
 
-const fade = 0.24;
+const fadeInSeconds = 0.9;
+const fadeOutSeconds = 0.42;
+const endFadeSeconds = 0.85;
 type Player = { context: AudioContext; gain: GainNode };
 
 export function asset(path: string) {
@@ -14,6 +16,8 @@ export function useRecord(track: typeof tracks[number]) {
   const volumeRef = useRef(0.65);
   const cycle = useRef(0);
   const timer = useRef<number>(undefined);
+  const rampFrame = useRef<number>(undefined);
+  const ending = useRef(false);
   const [volume, setLevel] = useState(volumeRef.current);
   const [playing, setPlaying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -22,6 +26,7 @@ export function useRecord(track: typeof tracks[number]) {
 
   useEffect(() => () => {
     window.clearTimeout(timer.current);
+    if (rampFrame.current !== undefined) window.cancelAnimationFrame(rampFrame.current);
     void player.current?.context.close();
   }, []);
 
@@ -36,29 +41,49 @@ export function useRecord(track: typeof tracks[number]) {
     if (player.current?.context.state === 'suspended') void player.current.context.resume().catch(() => {});
   }
 
-  function setGain(value: number, seconds = fade) {
+  function setGain(value: number, seconds = 0) {
     const engine = player.current;
     if (!engine) {
-      if (audio.current) audio.current.volume = value;
+      const element = audio.current;
+      if (!element) return;
+      if (rampFrame.current !== undefined) window.cancelAnimationFrame(rampFrame.current);
+      if (seconds === 0) {
+        element.volume = value;
+        return;
+      }
+      const from = element.volume;
+      const started = performance.now();
+      const update = (time: number) => {
+        const progress = Math.min(1, Math.max(0, (time - started) / (seconds * 1000)));
+        element.volume = from + (value - from) * progress;
+        rampFrame.current = progress < 1 ? window.requestAnimationFrame(update) : undefined;
+      };
+      rampFrame.current = window.requestAnimationFrame(update);
       return;
     }
     const param = engine.gain.gain;
     const time = engine.context.currentTime;
-    param.cancelScheduledValues(time);
-    param.setValueAtTime(param.value, time);
-    param.linearRampToValueAtTime(value, time + seconds);
+    if (seconds && typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(time);
+    else {
+      const current = param.value;
+      param.cancelScheduledValues(time);
+      param.setValueAtTime(current, time);
+    }
+    if (seconds) param.linearRampToValueAtTime(value, time + seconds);
+    else param.setValueAtTime(value, time);
   }
 
   function stop(immediate = false) {
     cycle.current += 1;
+    ending.current = true;
     window.clearTimeout(timer.current);
     setPlaying(false);
     if (immediate) {
       audio.current?.pause();
-      setGain(0, 0);
-    } else {
       setGain(0);
-      timer.current = window.setTimeout(() => audio.current?.pause(), fade * 1000);
+    } else {
+      setGain(0, fadeOutSeconds);
+      timer.current = window.setTimeout(() => audio.current?.pause(), fadeOutSeconds * 1000);
     }
   }
 
@@ -73,7 +98,7 @@ export function useRecord(track: typeof tracks[number]) {
     stop(!canFade);
     if (canFade) {
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(unload, fade * 1000);
+      timer.current = window.setTimeout(unload, fadeOutSeconds * 1000);
     } else {
       unload();
     }
@@ -87,6 +112,8 @@ export function useRecord(track: typeof tracks[number]) {
     const element = audio.current!;
     const request = ++cycle.current;
     setNotice('');
+    ending.current = false;
+    setGain(0);
     try {
       const url = asset(track.audio);
       if (element.src !== url || element.error) {
@@ -98,10 +125,9 @@ export function useRecord(track: typeof tracks[number]) {
         element.currentTime = track.start;
         setElapsed(0);
       }
-      setGain(0, 0);
       await element.play();
       if (cycle.current !== request) return;
-      setGain(volumeRef.current);
+      setGain(volumeRef.current, fadeInSeconds);
       setPlaying(true);
     } catch {
       if (cycle.current !== request) return;
@@ -116,13 +142,16 @@ export function useRecord(track: typeof tracks[number]) {
     const time = element.currentTime;
     setElapsed(Math.max(0, Math.min(time, end) - track.start));
     if (!element.paused && time >= end) stop(true);
-    else if (!element.paused && time > end - fade * 2) setGain(0, Math.max(0, end - time));
+    else if (!element.paused && !ending.current && time >= end - endFadeSeconds) {
+      ending.current = true;
+      setGain(0, end - time);
+    }
   }
 
   function setVolume(value: number) {
     volumeRef.current = value;
     setLevel(value);
-    if (playing) setGain(value, 0.06);
+    if (playing && !ending.current) setGain(value, 0.12);
   }
 
   return { audio, playing, elapsed, volume, notice, unlock, reset, play, stop, updateTime, setVolume, onEnded: () => setPlaying(false) };
